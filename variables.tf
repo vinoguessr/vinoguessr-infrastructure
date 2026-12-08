@@ -277,3 +277,9 @@ variable "web_max_instance_count" {
     error_message = "web_max_instance_count must be at least 1."
   }
 }
+
+variable "enable_api_candidate_route" {
+  description = "Route api_hostname/__candidate/* to the existing API service's candidate tag. This public route shares the production database and requires explicit approval before apply."
+  type        = bool
+  default     = false
+}

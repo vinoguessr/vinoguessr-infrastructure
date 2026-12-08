@@ -13,6 +13,48 @@ Terraform for the VinoGuessr production environment: Cloud Run (the API and the 
 - **Passkey relying party**: `vinoguessr.com` is the passkey RP ID (ADR-0005) and is served by vinoguessr-web, except `/.well-known/apple-app-site-association`, which the load balancer routes to the API so it is generated from the same `APPLE_APP_ID` the API uses.
 - **Exposure**: `allow_unauthenticated = true` stays on. With `restrict_direct_cloud_run_ingress = true` (the default), both Cloud Run services accept traffic only through the load balancer and reject direct `*.run.app` access.
 
+## Candidate API verification through the existing load balancer
+
+The API service rejects direct public `run.app` access while ingress is restricted.
+An optional load-balancer route can reach a tagged revision of the same service
+without moving normal production traffic. It is disabled by default with
+`enable_api_candidate_route = false`.
+
+Enabling this option creates one serverless NEG and one backend service. The NEG
+targets the fixed `candidate` tag on the existing API Cloud Run service. The backend
+uses the existing Cloud Armor policy. The existing API host's URL map routes
+`/__candidate/*` to this backend and removes the `/__candidate/` prefix. For example,
+`https://api.vinoguessr.com/__candidate/health` reaches `/health` on the tagged revision.
+All other paths retain the existing production backend. This option changes no DNS,
+IAM, Cloud Run ingress, or production traffic percentages.
+
+This is a public verification route through Cloudflare, not an isolated staging
+environment or an access-control boundary. It uses the same Cloud Run service,
+secrets, PostgreSQL database, and Valkey as production. Existing API authentication
+and authorization apply. Use synthetic records for verification and clean them up
+afterward. The candidate can retain a zero production traffic percentage. Requests
+through this route can start instances and incur normal request costs. The tagged
+revision also retains its configured scaling settings; revision minimum instances
+can incur idle costs even at zero production traffic.
+
+Before enabling the option, obtain approval for the Terraform resource changes and
+apply. Deploy the reviewed image to the existing service with zero normal traffic
+and attach the `candidate` tag to that revision. Confirm the normal production
+revision still receives 100% of service traffic. Review a Terraform plan using the
+existing environment's variables before any apply. The expected configuration diff
+is two added resources and one updated URL map; unrelated changes require review.
+Do not create another Cloud Run service, relax ingress, or change the API's default
+backend to make verification work.
+
+Check the rewritten health route, authenticated API flows, and shutdown behavior.
+Do not use the Swagger page as proof that every client supports the prefix: absolute
+URLs in documentation or client configuration may still point at the production
+paths. Keep the original relying-party ID and allowed origins for passkey checks.
+
+After verification, disable this option and review the plan that removes the two
+candidate resources and URL-map rule. Remove the Cloud Run tag separately. Normal
+production routes remain on the original backend throughout this process.
+
 ## Bootstrapping a new project
 
 These steps build the environment in an empty project (`vinoguessr`). Run every `terraform apply` only after the owner approves it.
