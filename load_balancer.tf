@@ -101,6 +101,21 @@ resource "google_compute_url_map" "api" {
   path_matcher {
     name            = "api"
     default_service = google_compute_backend_service.api.id
+
+    dynamic "path_rule" {
+      for_each = var.enable_api_candidate_route ? [true] : []
+
+      content {
+        paths   = ["/__candidate/*"]
+        service = google_compute_backend_service.api_candidate[0].id
+
+        route_action {
+          url_rewrite {
+            path_prefix_rewrite = "/"
+          }
+        }
+      }
+    }
   }
 
   # The passkey relying party (ADR-0005) is served by vinoguessr-web. The API generates the
